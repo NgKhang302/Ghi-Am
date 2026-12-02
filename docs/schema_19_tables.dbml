@@ -1,0 +1,294 @@
+// ============================================================================
+// DỰ ÁN: APP GHI ÂM BÀI GIẢNG AI — DATABASE SCHEMA (CHUẨN 3NF - 19 BẢNG)
+// Cấu trúc: 8 Kiểu Enum cố định & 6 Cụm Nghiệp Vụ (Chuẩn 0 Warning dbdiagram.io)
+// Đồng bộ 100% từ Notion: "Áp dụng skill Database vào App ghi âm"
+// ============================================================================
+
+enum recording_status {
+  uploading
+  queued
+  processing
+  done
+  failed
+}
+
+enum question_type {
+  mcq
+  essay
+}
+
+enum plan_type {
+  month
+  semester
+  year
+  group
+}
+
+enum subscription_status {
+  active
+  canceled
+}
+
+enum order_status {
+  pending
+  paid
+  failed
+}
+
+enum payment_gateway {
+  momo
+  vnpay
+}
+
+enum question_source {
+  recording_question
+  exam_question
+}
+
+enum content_type {
+  giang_bai
+  hop_nhom
+  hoi_dap
+  hon_hop
+}
+
+// CỤM 1: ĐỊNH DANH KHÁCH HÀNG & THIẾT BỊ (2 BẢNG)
+Table users {
+  id uuid [pk, default: `gen_random_uuid()`]
+  email varchar [unique, not null]
+  password_hash varchar [not null]
+  full_name varchar [not null]
+  created_at timestamptz [default: `now()`]
+  deactivated_at timestamptz
+}
+
+Table user_devices {
+  id uuid [pk, default: `gen_random_uuid()`]
+  user_id uuid [not null]
+  push_token varchar [unique, not null]
+  platform varchar [not null]
+  created_at timestamptz [default: `now()`]
+  indexes { user_id }
+}
+Ref: user_devices.user_id > users.id [delete: cascade]
+
+// CỤM 2: MÔN HỌC & TỪ ĐIỂN CHUYÊN NGÀNH AI (2 BẢNG)
+Table subjects {
+  id uuid [pk, default: `gen_random_uuid()`]
+  user_id uuid [not null]
+  name varchar [not null]
+  semester varchar
+  created_at timestamptz [default: `now()`]
+  indexes { user_id }
+}
+Ref: subjects.user_id > users.id [delete: cascade]
+
+Table subject_keywords {
+  id uuid [pk, default: `gen_random_uuid()`]
+  subject_id uuid [not null]
+  term varchar [not null]
+  frequency int [not null, default: 1]
+  indexes { (subject_id, term) [unique] }
+}
+Ref: subject_keywords.subject_id > subjects.id [delete: cascade]
+
+// CỤM 3: BÀI GIẢNG AI CORE (6 BẢNG)
+Table recordings {
+  id uuid [pk, default: `gen_random_uuid()`]
+  subject_id uuid [not null]
+  recording_number int
+  recorded_at timestamptz
+  audio_url varchar
+  duration_seconds int
+  status recording_status [not null, default: 'uploading']
+  share_token varchar [unique]
+  created_at timestamptz [default: `now()`]
+  indexes { (subject_id, recording_number) [unique] }
+}
+Ref: recordings.subject_id > subjects.id [delete: cascade]
+
+Table transcript_lines {
+  id uuid [pk, default: `gen_random_uuid()`]
+  recording_id uuid [not null]
+  order_index int [not null]
+  start_time_seconds decimal(10,3) [not null]
+  end_time_seconds decimal(10,3) [not null]
+  text text [not null]
+  indexes { (recording_id, order_index) [unique] }
+}
+Ref: transcript_lines.recording_id > recordings.id [delete: cascade]
+
+Table ai_outputs {
+  id uuid [pk, default: `gen_random_uuid()`]
+  recording_id uuid [unique, not null]
+  content_type content_type
+  summary_text text
+  detail_text text
+  mindmap_json jsonb
+  created_at timestamptz [default: `now()`]
+}
+Ref: ai_outputs.recording_id - recordings.id [delete: cascade]
+
+Table recording_questions {
+  id uuid [pk, default: `gen_random_uuid()`]
+  recording_id uuid [not null]
+  question_text text [not null]
+  question_type question_type [not null]
+  options_json jsonb
+  correct_answer text
+  created_at timestamptz [default: `now()`]
+  indexes { recording_id }
+}
+Ref: recording_questions.recording_id > recordings.id [delete: cascade]
+
+Table flagged_segments {
+  id uuid [pk, default: `gen_random_uuid()`]
+  recording_id uuid [not null]
+  start_time_seconds decimal(10,3) [not null]
+  end_time_seconds decimal(10,3) [not null]
+  reason text
+  is_resolved boolean [not null, default: false]
+  created_at timestamptz [default: `now()`]
+  indexes { recording_id }
+}
+Ref: flagged_segments.recording_id > recordings.id [delete: cascade]
+
+Table transcript_reports {
+  id uuid [pk, default: `gen_random_uuid()`]
+  transcript_line_id uuid [not null]
+  reported_by_user_id uuid [not null]
+  note text
+  created_at timestamptz [default: `now()`]
+  indexes {
+    transcript_line_id
+    reported_by_user_id
+  }
+}
+Ref: transcript_reports.transcript_line_id > transcript_lines.id [delete: cascade]
+Ref: transcript_reports.reported_by_user_id > users.id [delete: cascade]
+
+// CỤM 4: TÀI LIỆU SLIDE BÀI GIẢNG (2 BẢNG)
+Table slides {
+  id uuid [pk, default: `gen_random_uuid()`]
+  recording_id uuid [not null]
+  file_url varchar [not null]
+  uploaded_at timestamptz [default: `now()`]
+  indexes { recording_id }
+}
+Ref: slides.recording_id > recordings.id [delete: cascade]
+
+Table slide_pages {
+  id uuid [pk, default: `gen_random_uuid()`]
+  slide_id uuid [not null]
+  page_number int [not null]
+  matched_segment_id uuid
+  indexes {
+    (slide_id, page_number) [unique]
+    matched_segment_id
+  }
+}
+Ref: slide_pages.slide_id > slides.id [delete: cascade]
+Ref: slide_pages.matched_segment_id >? transcript_lines.id [delete: set null]
+
+// CỤM 5: KẾ TOÁN VIP & DÒNG TIỀN (3 BẢNG)
+Table orders {
+  id uuid [pk, default: `gen_random_uuid()`]
+  user_id uuid [not null]
+  plan_type plan_type [not null]
+  amount decimal(12,0) [not null]
+  gateway payment_gateway [not null]
+  transaction_id varchar [unique]
+  status order_status [not null, default: 'pending']
+  created_at timestamptz [default: `now()`]
+  indexes { user_id }
+}
+Ref: orders.user_id > users.id [delete: restrict]
+
+Table subscriptions {
+  id uuid [pk, default: `gen_random_uuid()`]
+  owner_user_id uuid [not null]
+  order_id uuid [unique, not null]
+  plan_type plan_type [not null]
+  start_date date
+  end_date date
+  status subscription_status [not null, default: 'active']
+  created_at timestamptz [default: `now()`]
+  indexes { owner_user_id }
+}
+Ref: subscriptions.owner_user_id > users.id [delete: restrict]
+Ref: subscriptions.order_id - orders.id [delete: restrict]
+
+Table subscription_members {
+  subscription_id uuid [not null]
+  user_id uuid [not null]
+  joined_at timestamptz [default: `now()`]
+  indexes {
+    (subscription_id, user_id) [pk]
+    user_id
+  }
+}
+Ref: subscription_members.subscription_id > subscriptions.id [delete: cascade]
+Ref: subscription_members.user_id > users.id [delete: cascade]
+
+// CỤM 6: PHÒNG THI THỬ RAG & NHẮC ÔN NGẮT QUÃNG (4 BẢNG)
+Table exams {
+  id uuid [pk, default: `gen_random_uuid()`]
+  subject_id uuid [not null]
+  created_at timestamptz [default: `now()`]
+  indexes { subject_id }
+}
+Ref: exams.subject_id > subjects.id [delete: cascade]
+
+Table exam_questions {
+  id uuid [pk, default: `gen_random_uuid()`]
+  exam_id uuid [not null]
+  source_recording_id uuid
+  question_text text [not null]
+  question_type question_type [not null]
+  options_json jsonb
+  correct_answer text
+  indexes {
+    exam_id
+    source_recording_id
+  }
+}
+Ref: exam_questions.exam_id > exams.id [delete: cascade]
+Ref: exam_questions.source_recording_id >? recordings.id [delete: set null]
+
+Table exam_results {
+  id uuid [pk, default: `gen_random_uuid()`]
+  exam_id uuid [not null]
+  user_id uuid [not null]
+  score decimal(5,2)
+  weak_chapters_json jsonb
+  taken_at timestamptz [default: `now()`]
+  indexes {
+    (user_id, exam_id)
+    exam_id
+  }
+}
+Ref: exam_results.exam_id > exams.id [delete: cascade]
+Ref: exam_results.user_id > users.id [delete: cascade]
+
+Table question_responses {
+  id uuid [pk, default: `gen_random_uuid()`]
+  user_id uuid [not null]
+  source_type question_source [not null]
+  recording_question_id uuid
+  exam_question_id uuid
+  exam_result_id uuid
+  is_correct boolean
+  answered_at timestamptz [default: `now()`]
+  next_review_at timestamptz
+  indexes {
+    (user_id, next_review_at)
+    next_review_at
+    recording_question_id
+    exam_question_id
+    exam_result_id
+  }
+}
+Ref: question_responses.user_id > users.id [delete: cascade]
+Ref: question_responses.recording_question_id >? recording_questions.id [delete: cascade]
+Ref: question_responses.exam_question_id >? exam_questions.id [delete: cascade]
+Ref: question_responses.exam_result_id >? exam_results.id [delete: cascade]

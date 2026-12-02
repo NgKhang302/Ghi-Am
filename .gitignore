@@ -1,0 +1,19 @@
+# 1. Môi trường ảo & rác Python
+.venv/
+__pycache__/
+*.py[cod]
+
+# 2. Mật khẩu / key bí mật
+.env
+
+# 3. Model AI nặng & file âm thanh
+models/
+*.wav
+*.mp3
+*.m4a
+*.opus
+
+# 4. Rác hệ thống / IDE
+.vscode/
+.DS_Store
+*.log
